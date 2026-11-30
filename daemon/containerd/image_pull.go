@@ -212,8 +212,10 @@ func (i *ImageService) pullTag(ctx context.Context, ref reference.Named, platfor
 				return nil, err
 			}
 			// If we already have all the content, don't show any layer download
-			// progress, not even an "Already exists" message.
-			if available && len(missing) == 0 {
+			// progress, not even an "Already exists" message. Referrers don't
+			// count: they can be complete while image layers are still missing,
+			// for example after an interrupted pull.
+			if available && len(missing) == 0 && !isReferrer(desc) {
 				pp.hideLayers.Store(true)
 			}
 		}
@@ -345,6 +347,19 @@ func (i *ImageService) lazyPull(snapshotter string) bool {
 	}
 	_, ok := knownRemoteSnapshotters[snapshotter]
 	return ok
+}
+
+// isReferrer reports whether desc is an attestation or signature manifest
+// that is pulled along with an image, rather than an image manifest.
+func isReferrer(desc ocispec.Descriptor) bool {
+	if desc.Annotations[attestation.DockerAnnotationReferenceType] == attestation.DockerAnnotationReferenceTypeDefault {
+		return true
+	}
+	switch desc.ArtifactType {
+	case policyimage.ArtifactTypeCosignSignature, policyimage.ArtifactTypeSigstoreBundle:
+		return true
+	}
+	return false
 }
 
 type referrersForPull struct {
